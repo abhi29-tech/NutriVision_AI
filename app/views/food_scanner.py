@@ -2,12 +2,24 @@ from io import BytesIO
 from PIL import Image, ImageOps
 import streamlit as st
 
-from app.components import page_header, stepper, notice, temp_badge, source_badge, disclaimer
+from app.components import (
+    disclaimer,
+    empty_state,
+    notice,
+    page_header,
+    source_badge,
+    stepper,
+    temp_badge,
+)
+from src.services import nutrition_service, recognition_service
 
 
 def render() -> None:
     page_header("Scan food", "Upload or photograph one Indian dish.")
-    notice("info", "Manual food selection — AI model not connected")
+    if recognition_service.is_model_available():
+        notice("info", "Food classification is connected; the recognition workflow is not part of Stage 1.")
+    else:
+        notice("info", "Manual food selection — AI model not connected")
     temp_badge("No prediction values are generated in this UI")
     stepper(["Photo", "Confirm", "Portion"], 0)
 
@@ -23,31 +35,32 @@ def render() -> None:
             pil_image = Image.open(BytesIO(image.getvalue()))
             pil_image = ImageOps.exif_transpose(pil_image)
             pil_image.convert("RGB")
-            st.image(pil_image, caption="One dish image", use_container_width=True)
+            st.image(pil_image, caption="One dish image", width="stretch")
         except Exception:
             st.error("The image could not be read. Choose a valid JPG or PNG file.")
             return
 
     stepper(["Photo", "Confirm", "Portion"], 1)
-    st.selectbox(
-        "Confirm or choose the food",
-        ["Choose a food", "Banana (ripe)", "Apple", "Milk", "Dal"],
-    )
+    foods = nutrition_service.list_foods()
+    if foods:
+        food = st.selectbox(
+            "Confirm or choose the food",
+            foods,
+            format_func=lambda item: item["name"],
+        )
+    else:
+        food = None
+        empty_state(
+            "No verified foods available",
+            "Food selection will be enabled when an approved nutrition source is connected.",
+        )
 
-    st.markdown('<div class="nv-panel">', unsafe_allow_html=True)
-    st.caption("No nutrition data has been loaded into this UI foundation.")
-    source_badge({"has_data": False})
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        st.caption("No nutrition data has been loaded into this UI foundation.")
+        source_badge(food)
 
     stepper(["Photo", "Confirm", "Portion"], 2)
-    grams = st.number_input("Portion (g)", min_value=0.0, max_value=5000.0, value=120.0, step=5.0)
+    st.number_input("Portion (g)", min_value=1.0, max_value=2000.0, value=120.0, step=5.0)
     recipe_note = st.text_area("Recipe details note (optional)")
-    if st.button("Calculate", type="primary", disabled=not image):
-        if grams <= 0:
-            st.error("Portion must be between 1 g and 2,000 g.")
-        elif grams > 2000:
-            st.error("Portion must be between 1 g and 2,000 g.")
-        else:
-            st.session_state.pop("scanner_pending", None)
-            st.switch_page("nutrition-result")
+    st.button("Calculate", type="primary", disabled=True)
     disclaimer()
